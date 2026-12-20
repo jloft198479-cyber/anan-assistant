@@ -1,0 +1,62 @@
+# 业务层（src/digital_human 根下、排除 providers/ 与 models/）允许 import 的模块。
+# 一行一个，`#` 后面写用途。默认拒绝：不在这里的模块名一律判红（新厂商、新偷写文件天然不在）。
+# providers 与 models 不写在这里：它们只当“网关包”，只许 from ... import <__all__ 里的名字>。
+
+# --- 项目内模块 ---
+aa              # 自己画的窗口/绘图底层
+agent_memory    # 课堂记忆
+app             # 应用外壳
+ask_ui          # 提问框
+audio           # 录音/播放缓冲
+avatar          # 数字人渲染包入口
+avatar.animator # 动作与姿态
+avatar.importing# 自定义形象导入
+avatar.library  # 形象库
+avatar.pack     # 形象包读写
+avatar.scene    # 场景与字体
+avatar.slots    # 形象槽位约定
+avatar.window   # 分层窗口
+bar             # 语音条
+command_popup   # 命令面板
+composer        # 输入行
+commands        # 快捷命令
+config          # 设置与路径
+dropbox         # 拖拽接收
+funnel          # 资料消化漏斗
+gdiplus         # GDI+ 画图
+intake          # 拖入文件的入口
+lesson          # 课件解析与页码
+live_asr        # 实时识别桥
+main            # 启动入口
+materials       # 本课上下文素材
+orchestrator    # 对话编排
+pdf             # PDF 渲染
+pet             # 桌宠主循环
+prep            # 备课
+prep_ui         # 备课面板
+providers.base  # 只允许协议层（ProviderError / 各 Protocol）
+retrieval       # 检索
+session         # 本课会话状态
+settings_ui     # 设置窗
+show            # 跟放映页
+slideshot       # 截屏取页
+sound           # 音效
+tags            # 标签条
+ui              # 通用小控件
+update          # 自动更新（检查 / 下载 / 安装）
+version         # 运行时版本号（关于框显示）
+voice           # 语音链路
+
+# --- 第三方库 ---
+PIL         # 图像处理
+httpx       # HTTP 客户端（检查更新 / 下载安装包）
+jieba       # 中文分词
+keyring     # 系统密钥库
+numpy       # 数值运算
+pptx        # 读 pptx 课件
+pypdfium2   # 读 pdf 课件
+pythoncom   # COM 初始化
+rank_bm25   # 检索打分
+sounddevice # 录音与播放
+webview     # 界面宿主
+win32com    # 调 PowerPoint / 系统接口

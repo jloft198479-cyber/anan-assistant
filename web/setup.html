@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anan助教 · 连接语音服务</title>
+  <link rel="icon" href="favicon.ico">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d12;
+      --panel: rgba(22, 28, 40, 0.92);
+      --line: rgba(255, 255, 255, 0.10);
+      --text: #e8ecf4;
+      --muted: #9aa6b8;
+      --accent: #63e0d0;
+      --accent-strong: #37b9ff;
+      --danger: #ffb4b4;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(900px 600px at 18% 12%, rgba(58, 123, 255, 0.18), transparent 60%),
+        radial-gradient(700px 500px at 82% 88%, rgba(99, 224, 208, 0.12), transparent 62%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    }
+    .card {
+      width: min(760px, calc(100vw - 56px));
+      padding: 38px 42px 32px;
+      border-radius: 22px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.48);
+      backdrop-filter: blur(18px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px rgba(99, 224, 208, 0.8);
+    }
+    h1 {
+      margin: 18px 0 10px;
+      font-size: 27px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+    }
+    p.lead {
+      margin: 0 0 26px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.8;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .keyrow {
+      display: flex;
+      gap: 10px;
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(10, 13, 18, 0.75);
+      color: var(--text);
+      font-size: 16px;
+      letter-spacing: 0.02em;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    input:focus {
+      border-color: rgba(99, 224, 208, 0.65);
+      box-shadow: 0 0 0 4px rgba(99, 224, 208, 0.10);
+    }
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 14px 22px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #06201c;
+      background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+      white-space: nowrap;
+      transition: transform 0.12s ease, filter 0.2s ease;
+    }
+    button:hover { filter: brightness(1.07); }
+    button:active { transform: translateY(1px); }
+    button:disabled { filter: grayscale(0.5) brightness(0.75); cursor: wait; }
+    .status {
+      min-height: 24px;
+      margin: 14px 0 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--accent); }
+    .divider {
+      height: 1px;
+      margin: 26px 0 20px;
+      background: var(--line);
+    }
+    .help {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .help a, .linkbtn {
+      color: #9fd0ff;
+      text-decoration: none;
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .help a:hover, .linkbtn:hover { text-decoration: underline; }
+    .foot {
+      margin-top: 18px;
+      color: #6f7a8c;
+      font-size: 12px;
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand"><span class="dot"></span><span>Anan助教</span></div>
+    <h1>先填一把 API Key</h1>
+    <p class="lead">把 API Key 粘贴到下面。保存后，程序就能开课。</p>
+
+    <label for="key">API Key</label>
+    <div class="keyrow">
+      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴这家的 Key">
+      <button id="save">保存并开始</button>
+    </div>
+    <p id="status" class="status"></p>
+
+    <div class="divider"></div>
+    <div class="help">
+      <span>还没有 Key？</span>
+      <button class="linkbtn" id="bailian">去阿里云百炼拿 Key</button>
+      <span>或</span>
+      <button class="linkbtn" id="qianwen">去千问AI平台拿 Key</button>
+    </div>
+    <p class="foot">
+      Key 存在程序旁边的 <code>data/settings.json</code> 里，跟着 U 盘走——换台电脑插上就能用，不用重填。
+      代价是明文保存：U 盘要是丢了或者借给别人了，记得去平台后台换一把新的。
+      模型用出厂默认；桌宠版可以在设置页里换。
+    </p>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+      const input = document.getElementById("key");
+      const save = document.getElementById("save");
+      const status = document.getElementById("status");
+
+      function api() {
+        return window.pywebview && window.pywebview.api;
+      }
+
+      function say(text, kind) {
+        status.textContent = text || "";
+        status.className = "status" + (kind ? " " + kind : "");
+      }
+
+      async function submit() {
+        if (!api()) return;
+        const key = input.value.trim();
+        if (!key) {
+          say("先把 Key 粘贴进来。", "error");
+          input.focus();
+          return;
+        }
+        save.disabled = true;
+        say("正在保存…");
+        try {
+          const result = await api().save_key(key);
+          if (!result || !result.ok) {
+            say((result && result.message) || "保存失败，请再试一次。", "error");
+            save.disabled = false;
+            return;
+          }
+          say("已保存，正在打开课件…", "ok");
+          window.location.href = "index.html";
+        } catch (error) {
+          say("保存失败：" + String(error), "error");
+          save.disabled = false;
+        }
+      }
+
+      function init() {
+        if (!api() || init.done) return;
+        init.done = true;
+        input.focus();
+        save.addEventListener("click", submit);
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            submit();
+          }
+        });
+        document.getElementById("bailian").addEventListener("click", () => api().open_console("bailian"));
+        document.getElementById("qianwen").addEventListener("click", () => api().open_console("qianwen"));
+      }
+
+      if (api()) {
+        init();
+      } else {
+        window.addEventListener("pywebviewready", init);
+        window.setTimeout(() => {
+          if (!init.done) say("界面没有连上程序内核，请重新启动。", "error");
+        }, 8000);
+      }
+    })();
+  </script>
+</body>
+</html>
