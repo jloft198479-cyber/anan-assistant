@@ -1,0 +1,49 @@
+.venv/
+__pycache__/
+*.pyc
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.env
+fixtures/_generated/
+.tmp/
+.workbuddy/
+*.log
+# 便携数据目录：日志、课件缓存、settings.json（含明文 Key），绝不进仓库
+/data/
+# 老师的真实课件：体积大，只在本机当测试样本
+/7.1.pptx
+
+# 形象原图（97 MB）：只在本地当素材源，成品已导出到 web/assets/characters/
+/土拨鼠-标准图/
+/安安/
+# 图片模型的临时输出
+/assets/dreamina_output/
+# 老师真实的课件样本（7.2.pptx 就有 100 MB）：只在本机不当仓库内容
+/实测教程/
+# 出图时的参考图，成品已进 web/assets/characters/
+/assets/logo参考/
+# 备课/测试自动写出的笔记，随时可再生
+fixtures/**/备课笔记/
+
+# 改动前的本地快照（回滚锚点），不进仓库
+/.rollback/
+
+# 验收截图：本地证据，不进仓库
+/.screenshots/
+
+# 运行时数据的一次性本地备份（旧账本清理前留的还原点），可删、不进仓库
+/data-backup-*/
+/screenshots/
+.trae-html-share-packages/
+
+# 公开仓库不上传的内部目录（本地保留）
+/土拨鼠/
+/assets/
+/reviews/
+/docs/archive/
+/docs/done/
+/项目记忆.md
+/AGENTS-BUS.md
+/形象定制包/

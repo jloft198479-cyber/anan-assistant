@@ -1,0 +1,452 @@
+"""这节课的账：谁在讲、备过没有、换课散不散。
+
+这一组测试锁的是方案第六节的判据——"当前讲哪份"只有一个答案来源。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from digital_human import intake
+from digital_human.session import Session
+
+
+def _deck(name: str, tmp_path: Path) -> str:
+    path = tmp_path / name
+    path.write_text("x", encoding="utf-8")
+    return str(path)
+
+
+def _note(main: str | None = None, *, folder: str | None = None, title: str = "甲"):
+    """造一份最简备课笔记：这些用例只关心它挂在哪个锚点（主讲件或文件夹）上。"""
+    from digital_human.prep import PrepNote
+
+    return PrepNote(
+        folder=folder or r"D:\课",
+        title=title,
+        main_file=main or "",
+        page_count=1 if main else 0,
+        supplement_count=0,
+        pages={1: f"{title}的第一页"},
+    )
+
+
+def test_nothing_open_has_no_deck() -> None:
+    session = Session()
+    assert session.path is None
+    assert session.source == intake.SOURCE_NONE
+
+
+def test_plain_open_window_is_a_clue_not_a_deck() -> None:
+    """编辑窗口里开着的那份只是线索，来源要标清楚，界面靠它区分。"""
+    session = Session()
+    session.watch(r"D:\课\甲.pptx", showing=False)
+    assert session.source == intake.SOURCE_EDIT
+    assert session.path == r"D:\课\甲.pptx"
+
+
+def test_presenting_beats_everything() -> None:
+    session = Session()
+    session.pin(r"D:\课\甲.pptx")
+    session.watch(r"D:\课\乙.pptx", showing=True)
+    assert session.path == r"D:\课\乙.pptx"
+    assert session.source == intake.SOURCE_SHOW
+
+
+def test_a_current_file_without_content_blocks_the_mic(tmp_path: Path) -> None:
+    """有当前、还没内容：按麦门要明说，不许退回通用问答装读过。"""
+    deck = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.pin(deck)
+    assert session.ask_gate() == "这份还没读上，先打开或拖入文件"
+    session.begin_loading(deck)
+    assert session.ask_gate() == "这份还在读，等一下再问"
+    session.mark_loaded(deck, (1, 2, 3.0), object())
+    assert session.status == "ready"
+    assert session.ask_gate() is None
+
+
+def test_closing_keeps_current_and_content_but_clears_page(tmp_path: Path) -> None:
+    """关文档不丢当前、不残留页码；下一次问还是这份。"""
+    deck = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.pin(deck)
+    session.begin_loading(deck)
+    lesson = object()
+    session.mark_loaded(deck, (1, 2, 3.0), lesson)
+    session.set_page(7)
+    session.watch(None, False)
+    session.set_page(None)
+    assert session.path == deck
+    assert session.loaded_lesson is lesson
+    assert session.loaded_version == (1, 2, 3.0)
+    assert session.page is None
+    assert session.ask_gate() is None
+
+
+def test_failed_reload_keeps_the_same_path_content(tmp_path: Path) -> None:
+    """同一份重读失败：旧内容还能顶，不要退回空。"""
+    deck = _deck("甲.md", tmp_path)
+    session = Session()
+    session.pin(deck)
+    session.begin_loading(deck)
+    lesson = object()
+    session.mark_loaded(deck, (1, 2, 3.0), lesson)
+    session.begin_loading(deck)
+    session.mark_failed(deck)
+    assert session.status == "ready"
+    assert session.loaded_lesson is lesson
+
+
+def test_failed_new_file_blocks_until_it_is_reloaded(tmp_path: Path) -> None:
+    deck = _deck("坏.pptx", tmp_path)
+    session = Session()
+    session.pin(deck)
+    session.begin_loading(deck)
+    session.mark_failed(deck)
+    assert session.status == "failed"
+    assert session.loaded_lesson is None
+    assert session.ask_gate() == "这份还没读上，先打开或拖入文件"
+
+
+def test_forgetting_the_current_clears_loaded_content(tmp_path: Path) -> None:
+    deck = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.pin(deck)
+    session.begin_loading(deck)
+    session.mark_loaded(deck, (1, 2, 3.0), object())
+    session.forget_current()
+    assert session.path is None
+    assert session.loaded_lesson is None
+    assert session.status == "empty"
+
+
+def test_opening_another_file_moves_the_current(tmp_path: Path) -> None:
+    """扁平后只看最后一次动作：老师又打开了一份，当前就跟着它走。
+
+    早先是"老师点过的那份压过活跃窗口"，会跟老师眼里"我现在开着哪份"对不上。
+    """
+    picked = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.pin(picked)
+    session.watch(str(tmp_path / "乙.pptx"), showing=False)
+    assert session.path == str(tmp_path / "乙.pptx")
+    assert session.source == intake.SOURCE_EDIT
+
+
+def test_presenting_locks_any_pin(tmp_path: Path) -> None:
+    """放映锁只在一处：`pin` 也不能把屏幕那份换掉。"""
+    current = _deck("甲.pptx", tmp_path)
+    other = _deck("乙.pptx", tmp_path)
+    session = Session()
+    session.watch(current, showing=True)
+
+    assert session.pin(other) is False
+    assert session.path == current
+    assert session.source == intake.SOURCE_SHOW
+
+
+def test_presenting_locks_drop_and_prepare() -> None:
+    """放映中：删当前、备别的文件，都不能抢走当前。"""
+    session = Session()
+    session.watch(r"D:\课\甲.pptx", showing=True)
+
+    session.drop_deck(r"D:\课\甲.pptx")
+    session.mark_prepared(r"D:\课\乙.pptx", _note(r"D:\课\乙.pptx"))
+
+    assert session.path == r"D:\课\甲.pptx"
+    assert session.prepared is None
+    assert session.note_for(r"D:\课\乙.pptx") is None, "屏幕那份还没备过，不许把别的笔记塞进来"
+
+
+def test_prepared_deck_carries_the_lesson_with_no_window() -> None:
+    """备好课、但还没开 PowerPoint：照样能问，靠的是备好的这份。"""
+    session = Session()
+    session.mark_prepared(r"D:\课\甲.pptx", _note(r"D:\课\甲.pptx"))
+    assert session.path == r"D:\课\甲.pptx"
+    assert session.note_for(r"D:\课\甲.pptx") is not None
+
+
+def test_pin_beats_the_prepared_one() -> None:
+    session = Session()
+    session.mark_prepared(r"D:\课\甲.pptx", _note(r"D:\课\甲.pptx"))
+    session.pin(r"D:\课\乙.pptx")
+    assert session.path == r"D:\课\乙.pptx"
+
+
+def test_closing_and_reopening_the_same_deck_is_not_a_new_lesson() -> None:
+    """切出去看备注、关掉重开，都还在同一节课上——不许把这一课的锁弄丢。"""
+    session = Session()
+    session.pin(r"D:\课\甲.pptx")
+    session.watch(r"D:\课\甲.pptx", showing=True)
+    session.watch(None, showing=False)
+    session.watch(r"D:\课\甲.pptx", showing=True)
+    assert session.path == r"D:\课\甲.pptx"
+    assert session.source == intake.SOURCE_SHOW
+    session.watch(None, showing=False)
+    assert session.path == r"D:\课\甲.pptx"      # 锁还在，兜底回得来
+
+
+def test_presenting_another_deck_starts_a_new_lesson() -> None:
+    """老师换课件上课：上一位的页码、"备过哪份"跟着散，屏幕那份另起一摊。
+
+    上一位的**笔记留着**（它挂在甲这份文件上，甲还在桌上就是这一摊的资料）：
+    切回甲还能用，不必重备一遍。
+    """
+    session = Session()
+    session.pin(r"D:\课\甲.pptx")
+    session.watch(r"D:\课\甲.pptx", showing=True)
+    session.mark_prepared(r"D:\课\甲.pptx", _note(r"D:\课\甲.pptx"))
+    session.set_page(12)
+
+    assert session.watch(r"D:\课\乙.pptx", showing=True) is True
+    assert session.path == r"D:\课\乙.pptx"
+    assert session.prepared is None
+    assert session.page is None
+    assert session.note_for(r"D:\课\甲.pptx") is not None
+
+
+def test_pinning_another_deck_also_starts_a_new_lesson() -> None:
+    session = Session()
+    session.mark_prepared(r"D:\课\甲.pptx", _note(r"D:\课\甲.pptx"))
+    session.set_page(3)
+    assert session.pin(r"D:\课\乙.pptx") is True
+    assert session.path == r"D:\课\乙.pptx"
+    assert session.prepared is None
+    assert session.page is None
+
+
+def test_pinning_the_same_deck_twice_keeps_the_lesson() -> None:
+    session = Session()
+    session.pin(r"D:\课\甲.pptx")
+    session.set_page(5)
+    assert session.pin(r"D:\课\甲.pptx") is False
+    assert session.page == 5
+
+
+def test_the_session_is_the_only_material_list(tmp_path: Path) -> None:
+    """清单只活一份，就在 Session 里：标签条和备课框都读它，没有第二处。
+
+    以前它存在磁盘 `materials.json`（按课件指纹分账），换份文件就当换了人——
+    那把身份钥匙已经整根拆掉（D13 / D20）。
+    """
+    session = Session()
+    first = _deck("甲.pptx", tmp_path)
+    second = _deck("乙.pptx", tmp_path)
+
+    assert session.materials == ()
+    assert session.add_materials([first, second]) == 2
+    assert session.materials == (first, second)       # 按拖入顺序
+    assert session.add_materials([first]) == 0        # 不重复收
+    assert session.materials == (first, second)
+
+    assert session.remove_material(first) is True
+    assert session.has_material(second) is True
+    assert session.has_material(first) is False
+    assert session.remove_material(r"D:\课\没拖过.md") is False
+    assert session.materials == (second,)
+
+
+def test_switching_the_current_keeps_the_desk(tmp_path: Path) -> None:
+    """换"现在看哪份"是整理桌面，不是换一摊：清单一个字都不能散（D20）。"""
+    session = Session()
+    first = _deck("甲.pptx", tmp_path)
+    second = _deck("乙.pptx", tmp_path)
+    session.add_materials([first, second])
+    session.pin(first)
+
+    session.pin(second)
+
+    assert session.materials == (first, second)
+
+
+def test_forgetting_the_current_keeps_the_desk(tmp_path: Path) -> None:
+    """`/重来` 忘掉当前那份重读一遍：清单留着，别把老师桌上的资料一起收走。"""
+    session = Session()
+    deck = _deck("甲.pptx", tmp_path)
+    book = _deck("教案.md", tmp_path)
+    session.add_materials([deck, book])
+    session.pin(deck)
+    session.set_page(3)
+
+    session.forget_current()
+
+    assert session.materials == (deck, book)
+    assert session.path is None
+    assert session.page is None
+
+
+def test_the_last_removal_empties_the_desk() -> None:
+    """收桌子只有一条路：一份一份移走，移完判据就是 `materials` 为空。
+
+    再移同一份要报 False——桌宠靠这个返回值决定要不要重备，第二次假删会
+    白跑一遍，正是 D35「删光了还拿已删文件答题」那条路的入口。
+    """
+    session = Session()
+    session.add_materials([r"D:\课\甲.pptx"])
+    session.pin(r"D:\课\甲.pptx")
+
+    assert session.remove_material(r"D:\课\甲.pptx") is True
+    assert session.materials == ()
+    assert session.remove_material(r"D:\课\甲.pptx") is False
+
+
+def test_dropping_the_deck_also_suppresses_the_edit_window(tmp_path: Path) -> None:
+    """从这一课移除的那份，编辑窗口还开着也不算课本。
+
+    不然点完×，PowerPoint 还开着它，下一次刷新就又把它认回来——
+    老师看到的是“删了又回来”。
+    """
+    deck = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.watch(deck, showing=False)
+    assert session.path == deck
+
+    session.drop_deck()
+
+    assert session.path is None
+    session.watch(None, showing=False)
+    session.watch(deck, showing=False)
+    assert session.path is None
+
+
+def test_pinning_the_dropped_deck_again_lifts_the_suppression(tmp_path: Path) -> None:
+    """删了又亲手定回来（拖一次/点标签）：它就是课本，删除的记号作废。"""
+    deck = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.watch(deck, showing=False)
+    session.drop_deck()
+
+    session.pin(deck)
+
+    assert session.path == deck
+    assert session.source == intake.SOURCE_PICKED
+
+
+def test_an_empty_desk_does_not_deny_the_window_fact() -> None:
+    """桌上空了但窗口还开着：开着哪份、在不在放映是外部真相，Session 不替老师否认它。
+
+    原来有个 `end()` 把这几样一次抹掉——那是"下课"的语义，而下课这个动作
+    已经不存在了（D20/D21）。现在作废课件由桌宠判状态后做（`detach_lesson`），
+    下一帧屏幕事实会把它抬回来：自愈，不靠假数据。
+    """
+    session = Session()
+    session.watch(r"D:\课\甲.pptx", showing=True)
+    session.add_materials([r"D:\课\教案.md"])
+
+    session.remove_material(r"D:\课\教案.md")
+
+    assert session.materials == ()
+    assert session.window_file == r"D:\课\甲.pptx"
+    assert session.showing is True
+    assert session.path == r"D:\课\甲.pptx"
+
+
+def test_a_note_stays_with_the_file_it_came_from(tmp_path: Path) -> None:
+    """笔记挂在它自己那份文件上：移走甲，只掉甲的笔记，乙照旧能问。
+
+    这是"软件只认现在摊着哪些文件"（D20）落到笔记上的样子——不是"换当前就散"，
+    也不是"落到磁盘上等下一次"。
+    """
+    a = _deck("甲.pptx", tmp_path)
+    b = _deck("乙.pptx", tmp_path)
+    session = Session()
+    session.add_materials([a, b])
+    session.mark_prepared(a, _note(a, title="甲"))
+    session.mark_prepared(b, _note(b, title="乙"))
+
+    assert session.note_for(a).title == "甲"
+    assert session.note_for(b).title == "乙"
+
+    assert session.remove_material(a) is True
+
+    assert session.note_for(a) is None, "移走的那份，笔记还留在摊上"
+    assert session.note_for(b).title == "乙"
+
+
+def test_emptying_the_desk_drops_every_note(tmp_path: Path) -> None:
+    """桌子收空：从这批文件学到的东西整摊作废（D21/D32 判状态，不判按了哪个键）。"""
+    a = _deck("甲.pptx", tmp_path)
+    session = Session()
+    session.add_materials([a])
+    session.mark_prepared(a, _note(a))
+    session.pin(a)
+
+    session.remove_material(a)
+
+    assert session.materials == ()
+    assert session.prepared is None
+    assert session.note_for(a) is None
+
+
+def test_forgetting_the_current_drops_its_note_but_keeps_the_desk(
+    tmp_path: Path
+) -> None:
+    """`/重来`：这份重新认识一遍（笔记跟着没），桌上其他份一个字不动。"""
+    a = _deck("甲.pptx", tmp_path)
+    b = _deck("乙.pptx", tmp_path)
+    session = Session()
+    session.add_materials([a, b])
+    session.mark_prepared(a, _note(a, title="甲"))
+    session.mark_prepared(b, _note(b, title="乙"))
+    session.pin(a)
+
+    session.forget_current()
+
+    assert session.note_for(a) is None
+    assert session.note_for(b).title == "乙"
+    assert session.materials == (a, b), "重来不是收桌子"
+
+
+def test_a_material_only_lesson_is_found_by_any_file_in_it(tmp_path: Path) -> None:
+    """没有课本的那一摊按文件夹记账：文件夹里任何一份都问得到同一份笔记。
+
+    老 `prep.find_for` 就是这个口径（书.md 也认得它那个文件夹的课），只是这本
+    账从磁盘搬进了内存。
+    """
+    book = _deck("书.md", tmp_path)
+    folder = str(tmp_path)
+    session = Session()
+    session.add_materials([book])
+    session.mark_prepared(None, _note(folder=folder))
+
+    assert session.note_for(book) is not None
+    assert session.note_for(folder) is not None
+    assert session.note_for(r"D:\别处\不相干.md") is None
+
+
+def test_preparing_another_deck_replaces_the_pinned_one() -> None:
+    """老师又投了一份来备课：那才是他现在要讲的，旧的「改用」锁作废。
+
+    老毛病就是这个——拖进来的新课备好了，卡片还写着上一节右键定的那份。
+    """
+    session = Session()
+    session.pin(r"D:\课\甲.pptx")
+    session.mark_prepared(r"D:\课\乙.pptx", _note(r"D:\课\乙.pptx", title="乙"))
+    assert session.path == r"D:\课\乙.pptx"
+    assert session.note_for(r"D:\课\乙.pptx").title == "乙"
+
+
+def test_both_switching_routes_clear_the_same_things() -> None:
+    """换课本有两条路（右键「改用」/ 投课件备好），散掉的东西必须一模一样。
+
+    以前两条路对一个清、一个留，同一件事两种下场。这里锁：`prepared` 和页码
+    都跟着散；而上一位的**笔记留在摊上**——它挂在那份文件上，文件还在桌上就还在。
+    """
+    by_pin = Session()
+    by_pin.pin(r"D:\课\甲.pptx")
+    by_pin.mark_prepared(r"D:\课\甲.pptx", _note(r"D:\课\甲.pptx"))
+    by_pin.set_page(4)
+    by_pin.pin(r"D:\课\乙.pptx")
+
+    by_prep = Session()
+    by_prep.pin(r"D:\课\甲.pptx")
+    by_prep.mark_prepared(r"D:\课\甲.pptx", _note(r"D:\课\甲.pptx"))
+    by_prep.set_page(4)
+    by_prep.mark_prepared(r"D:\课\乙.pptx")
+
+    assert by_pin.path == by_prep.path == r"D:\课\乙.pptx"
+    assert by_pin.page is None and by_prep.page is None
+    # 两条路都别把上一位的笔记弄丢：甲还在桌上，它备过的东西就还在这一摊里
+    assert by_pin.note_for(r"D:\课\甲.pptx") is not None
+    assert by_prep.note_for(r"D:\课\甲.pptx") is not None
