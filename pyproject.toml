@@ -1,0 +1,79 @@
+[project]
+name = "digital-human-classroom"
+version = "0.2.0"
+description = "Windows lightweight classroom digital human assistant"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pypdfium2>=5.14,<6",
+    "python-pptx>=1.0.2,<2",
+    "pillow>=11,<13",
+    "markdown-it-py>=3.0,<4",
+    "rank-bm25>=0.2.2,<0.3",
+    "sounddevice>=0.5,<0.6",
+    "numpy>=2.0,<3",
+    "openai>=1.60",
+    "websockets>=14,<16",
+    "keyring>=25,<26",
+    "httpx>=0.27,<1",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+# 跨页检索的词法器。装了分词更准；不装用二字切（retrieval.bigram_tokens）。
+# 打包默认不装——词典 30MB，而这项能力默认是关的，不值。
+retrieval = ["jieba>=0.42.1,<0.43"]
+
+[project.scripts]
+digital-human = "digital_human.main:main"
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/digital_human"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint.per-file-ignores]
+# 导入按文件尽力而为：单个坏课件/坏补充资料只能留下警告，不能拖垮整节课
+# （S112＝逐个形状/逐个文件 try-continue：坏一个就跳过一个，课程其余部分照读）
+"src/digital_human/lesson.py" = ["BLE001", "S112"]
+# 日志与崩溃提示本身就是最后一道兜底：写日志失败、弹框失败都只能咽下去，
+# 否则"报告错误"这件事会把程序带走
+"src/digital_human/config.py" = ["BLE001", "S110"]
+# 应用边界兜底：界面线程上的任何异常都不能把放映窗口带崩
+"src/digital_human/app.py" = ["BLE001"]
+"src/digital_human/main.py" = ["BLE001", "S110"]
+# 单轮问答的外部服务异常只影响这一轮，不该把程序带走
+"src/digital_human/orchestrator.py" = ["BLE001"]
+# 资料漏斗同理：一份坏资料只该消失，不该把整节课的上下文带垮
+"src/digital_human/funnel.py" = ["BLE001"]
+# 云端连接的读循环要把协议错误收成一句中文提示，不能让它静默挂住一轮问答
+"src/digital_human/providers/aliyun.py" = ["BLE001"]
+# 语音管线的兜底：识别/合成失败只许变成一句提示，不能把桌宠带走
+"src/digital_human/voice.py" = ["BLE001"]
+# 桌宠界面线程与 Win32 调用：窗口线程上的任何异常都不能让悬浮窗消失
+"src/digital_human/pet.py" = ["BLE001"]
+# COM 读页码的边界：对方实例关了/没装/没开课件，全都只能当“读不到”咽下去，
+# 让任何一种异常都不能把盯页码的后台线程带走。不写日志：这些 except 在轮询里
+# 每 0.4 秒都会为“没装另一家”空转一次，写日志会刷爆 pet.log
+"src/digital_human/show.py" = ["BLE001", "S110"]
+# 整页导出的 COM 边界：没装 Office、文件被占着、某一页导不出来，都只能当“这页没图”
+# 咽下去。要不要写日志由调用方（lesson.py）定，这里不重复记——没装 Office 的机器
+# 每次备课都会失败一轮，写在里面只会刷屏
+"src/digital_human/slideshot.py" = ["BLE001", "S110", "S112"]
