@@ -1,0 +1,33 @@
+{
+  "name": "安安",
+  "canvas": [
+    238,
+    317
+  ],
+  "height": 317,
+  "talk_fps": 8.0,
+  "states": {
+    "idle": [
+      "idle-0.webp"
+    ],
+    "blink": [
+      "blink-0.webp"
+    ],
+    "listening": [
+      "listening-0.webp"
+    ],
+    "thinking": [
+      "thinking-0.webp"
+    ],
+    "speaking": [
+      "speaking-0.webp",
+      "speaking-1.webp"
+    ],
+    "happy": [
+      "happy-0.webp"
+    ],
+    "sad": [
+      "sad-0.webp"
+    ]
+  }
+}
