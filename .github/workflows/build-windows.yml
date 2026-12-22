@@ -1,0 +1,122 @@
+name: build-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the GitHub Release (false = test artifact only)"
+        required: true
+        default: false
+        type: boolean
+      notes:
+        description: "Release notes"
+        required: false
+        default: ""
+        type: string
+      allow_overwrite:
+        description: "Allow overwriting assets of an existing GitHub Release (default: refuse)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check uv==0.11.14
+
+      - name: Install locked dependencies
+        shell: pwsh
+        # 分词在本机是可选增强；干净 CI 也装上，避免检索结果因缺可选包而漂移。
+        run: uv sync --frozen --extra retrieval
+
+      - name: Test and lint
+        shell: pwsh
+        env:
+          DIGITAL_HUMAN_HOME: ${{ runner.temp }}\anan-test-home
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: |
+          .venv\Scripts\python.exe -m pytest -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .venv\Scripts\ruff.exe check src tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .venv\Scripts\python.exe tools\accept_all.py --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check packaging inputs
+        shell: pwsh
+        run: .venv\Scripts\python.exe -m pytest tests\test_packaging.py -q
+
+      - name: Build factory-clean package
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build.ps1
+
+      - name: Verify release artifacts contain no user data or keys
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist\release\anan-assistant-*-win64.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $zip) { throw "release zip missing" }
+          $staging = Join-Path $env:RUNNER_TEMP "anan-release-check"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $staging -Force
+          if (Get-ChildItem -LiteralPath $staging -Recurse -Directory -Filter data) {
+            throw "release contains a data directory"
+          }
+          $settings = Get-ChildItem -LiteralPath $staging -Recurse -Filter settings.json -ErrorAction SilentlyContinue
+          if ($settings) { throw "release contains settings.json" }
+          $keys = Get-ChildItem -LiteralPath $staging -Recurse -File -Include *.json,*.cmd,*.py |
+            Select-String -Pattern 'sk-[A-Za-z0-9]{16,}' -ErrorAction SilentlyContinue
+          if ($keys) { throw "release appears to contain an API key" }
+          Write-Host "Verified: no data directory, settings.json, or plaintext API key."
+
+      - name: Upload test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: anan-assistant-windows-${{ github.sha }}
+          path: |
+            dist/release/*.zip
+            dist/release/latest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+          ALLOW_OVERWRITE: ${{ inputs.allow_overwrite }}
+        run: |
+          $manifest = Get-Content dist\release\latest.json -Raw | ConvertFrom-Json
+          $version = $manifest.version
+          $tag = "v$version"
+          $zip = Get-ChildItem dist\release\anan-assistant-$version-win64.zip | Select-Object -First 1
+          gh release create $tag $zip.FullName dist\release\latest.json `
+            --title $tag --notes $env:RELEASE_NOTES
+          if ($LASTEXITCODE -ne 0) {
+            gh release view $tag --json tagName 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh release create failed for $tag (not an existing-release conflict)"
+            }
+            if ($env:ALLOW_OVERWRITE -ne 'true') {
+              throw "Release $tag already exists; refusing to overwrite. Bump version or set allow_overwrite=true."
+            }
+            gh release upload $tag $zip.FullName dist\release\latest.json --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

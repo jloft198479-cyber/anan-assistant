@@ -1,0 +1,78 @@
+{
+  "name": "金袍土拨鼠·三代",
+  "canvas": [
+    238,
+    317
+  ],
+  "height": 317,
+  "talk_fps": 8.0,
+  "mouth": {
+    "a": 0,
+    "m": 1,
+    "e": 2
+  },
+  "states": {
+    "idle": [
+      "idle-0.webp"
+    ],
+    "blink": [
+      "blink-0.webp"
+    ],
+    "listening": [
+      "listening-0.webp"
+    ],
+    "thinking": [
+      "thinking-0.webp"
+    ],
+    "speaking": [
+      "speaking-0.webp",
+      "speaking-1.webp",
+      "speaking-2.webp"
+    ],
+    "happy": [
+      "happy-0.webp"
+    ],
+    "sad": [
+      "sad-0.webp"
+    ],
+    "drag_hover": [
+      "drag_hover-0.webp"
+    ],
+    "take": [
+      "take-0.webp"
+    ],
+    "working": [
+      "working-0.webp"
+    ],
+    "ready": [
+      "ready-0.webp"
+    ],
+    "sorry": [
+      "sorry-0.webp"
+    ],
+    "quiet": [
+      "quiet-0.webp"
+    ],
+    "beckon": [
+      "beckon-0.webp"
+    ],
+    "look": [
+      "look-0.webp"
+    ],
+    "nod": [
+      "nod-0.webp"
+    ],
+    "confused": [
+      "confused-0.webp"
+    ],
+    "hello": [
+      "hello-0.webp"
+    ],
+    "stretch": [
+      "stretch-0.webp"
+    ],
+    "bye": [
+      "bye-0.webp"
+    ]
+  }
+}
